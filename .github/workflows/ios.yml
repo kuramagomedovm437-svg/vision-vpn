@@ -69,6 +69,10 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
+          # Go symbols (vpn_engine_*) live in libvpnengine.a and are resolved
+          # when the extension/app links both static archives with -force_load.
+          export RUSTFLAGS="-C link-arg=-Wl,-undefined,dynamic_lookup"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.0
           cargo build --release --manifest-path ../Cargo.toml -p vpn-ffi \
             --features frb-generated --target aarch64-apple-ios
           mkdir -p ios/Libraries
