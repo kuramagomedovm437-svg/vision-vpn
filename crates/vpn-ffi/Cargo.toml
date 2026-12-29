@@ -1,0 +1,30 @@
+[package]
+name = "vpn-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "vpn_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+vpn-core = { path = "../vpn-core", features = ["engine-ffi", "engine-process"] }
+flutter_rust_bridge.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[lints.cargo]
+unused_dependencies = "allow"
+
+[features]
+default = []
+# Compiled only after `flutter_rust_bridge_codegen generate` has written
+# src/frb_generated.rs. Enabling it without that file fails to build.
+frb-generated = []

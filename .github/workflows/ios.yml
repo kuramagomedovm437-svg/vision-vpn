@@ -1,0 +1,112 @@
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - "app/ios/**"
+      - "app/lib/**"
+      - "app/pubspec.yaml"
+      - "crates/**"
+      - "engine/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+          cache: true
+
+      - name: Flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Go engine (ios/arm64 static archive)
+        working-directory: engine
+        run: |
+          set -euo pipefail
+          mkdir -p ../app/ios/Libraries
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CLANG=$(xcrun --sdk iphoneos --find clang)
+          export CGO_ENABLED=1 GOOS=ios GOARCH=arm64
+          export CC="$CLANG -arch arm64 -isysroot $SDK"
+          export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          export CGO_LDFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
+          TAGS="with_gvisor with_quic with_utls with_wireguard with_dhcp with_clash_api"
+          go build -trimpath -ldflags "-s -w" -tags "$TAGS" \
+            -buildmode=c-archive -o ../app/ios/Libraries/libvpnengine.a ./shim
+          ls -lh ../app/ios/Libraries
+
+      - name: Build Rust FFI (iOS device static library)
+        working-directory: app
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path ../Cargo.toml -p vpn-ffi \
+            --features frb-generated --target aarch64-apple-ios
+          mkdir -p ios/Libraries
+          cp ../target/aarch64-apple-ios/release/libvpn_ffi.a ios/Libraries/libvpn_ffi.a
+          ls -lh ios/Libraries
+
+      - name: Build Flutter iOS (unsigned)
+        working-directory: app
+        run: flutter build ios --release --no-codesign
+
+      - name: Package IPA and App.dylib
+        run: |
+          set -euo pipefail
+          APP=app/build/ios/iphoneos/Runner.app
+          test -d "$APP"
+          rm -rf /tmp/Payload && mkdir -p /tmp/Payload
+          cp -R "$APP" /tmp/Payload/
+          (cd /tmp && zip -qry "$GITHUB_WORKSPACE/Vision-unsigned.ipa" Payload)
+          cp "$APP/Frameworks/App.framework/App" "$GITHUB_WORKSPACE/App.dylib"
+          ls -lh Vision-unsigned.ipa App.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vision-iOS-unsigned
+          path: |
+            Vision-unsigned.ipa
+            App.dylib
+          if-no-files-found: error
+
+      - name: Publish release (ios-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="Unsigned iOS build of Vision VPN. Requires signing with a Network Extension (packet-tunnel) entitlement before installing. App.dylib is the Flutter AOT binary for tweak injection / inspection."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release edit ios-latest --notes "$NOTES"
+          else
+            gh release create ios-latest --title "Vision iOS (unsigned)" --notes "$NOTES" --prerelease
+          fi
+          gh release upload ios-latest Vision-unsigned.ipa App.dylib --clobber

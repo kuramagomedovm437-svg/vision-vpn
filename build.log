@@ -1,0 +1,60 @@
+﻿**********************
+Начало записи сценария Windows PowerShell
+Время начала: 20261209193639
+Имя пользователя: DESKTOP-4498HNN\пк
+Запуск от имени пользователя: DESKTOP-4498HNN\пк
+Имя конфигурации: 
+Компьютер: DESKTOP-4498HNN (Microsoft Windows NT 10.0.26300.0)
+Ведущее приложение: powershell -NoProfile -ExecutionPolicy Bypass -File C:\dev\vpn\build.ps1 android-arm64
+ИД процесса: 6804
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+==> Android: rust targets + cargo-ndk
+info: component rust-std for target aarch64-linux-android is up to date
+info: component rust-std for target armv7-linux-androideabi is up to date
+info: component rust-std for target x86_64-linux-android is up to date
+==> FRB codegen
+[2026-12-09T16:36:40.571Z INFO C:\Users\пк\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\flutter_rust_bridge_code
+gen-2.13.0\src\library\commands\fvm.rs:28] Has .fvmrc but no fvm binary installation, thus skip using fvm.
+[2026-12-09T16:36:42.870Z INFO C:\Users\пк\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\flutter_rust_bridge_code
+gen-2.13.0\src\library\codegen\parser\mir\parser\ty\lifetimeable.rs:52] To handle some types, `enable_lifetime: true` ma
+y need to be set. Please visit https://fzyzcjy.github.io/flutter_rust_bridge/guides/lifetimes for more details
+[0.4s] Parse
+  └── [0.4s] Cargo expand & syn parse
+  └── [0.0s] Parse HIR
+  └── [0.0s] Parse MIR
+[0.0s] Generate
+[4.8s] Polish
+  └── [2.8s] Run Dart fix
+  └── [1.5s] Run Dart formatter
+  └── [0.5s] Run Rust formatter
+  └── [0.0s] Auto upgrade
+Done!
+==> cargo ndk (Rust cdylib per ABI)
+15 | const GROUP: &str = "VPNClient";
+   |       ^^^^^
+
+warning: `vpn-core` (lib) generated 3 warnings (run `cargo fix --lib -p vpn-core` to apply 1 suggestion)
+   Compiling vpn-ffi v0.1.0 (C:\dev\vpn\crates\vpn-ffi)
+    Finished `release` profile [optimized] target(s) in 6.38s
+     Copying libraries to C:\dev\vpn\app\android\app\src\main\jniLibs
+==> engine (Go c-shared per ABI)
+
+
+==> flutter apk
+
+
+
+DONE (Android). APK:
+  C:\dev\vpn\app\build\app\outputs\flutter-apk\app-release.apk
+**********************
+Конец записи протокола Windows PowerShell
+Время окончания: 20261209193746
+**********************

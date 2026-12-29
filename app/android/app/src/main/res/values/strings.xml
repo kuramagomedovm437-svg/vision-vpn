@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Быстрое включение и выключение VPN</string>
+    <string name="widget_wide_description">Статус, скорость и проверка скорости</string>
+</resources>

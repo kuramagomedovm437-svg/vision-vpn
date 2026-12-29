@@ -1,0 +1,31 @@
+[package]
+name = "vpn-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url.workspace = true
+base64.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+libloading = { version = "0.8", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory"] }
+
+[features]
+default = []
+# Loads the Go engine (vpnengine.dll / libvpnengine.so) at runtime via libloading.
+# Kept dynamic so the Rust cdylib has no link-time dependency on a Go toolchain.
+engine-ffi = ["dep:libloading"]
+# Spawns the standalone vpnengine binary and talks to it through a config file.
+engine-process = []
