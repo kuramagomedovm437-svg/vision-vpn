@@ -403,6 +403,10 @@ The Flutter UI is shared with Android/Windows. Platform integration lives in `ap
 - No local macOS/Xcode toolchain on the development machine: iOS builds are produced by
   `.github/workflows/ios.yml` on GitHub-hosted macOS runners and published to the
   `ios-latest` release (unsigned `Vision-unsigned.ipa` + `App.dylib`).
+  The workflow uses `macos-26-intel` (x64): arm64 `macos-26`/`macos-15` runners stayed
+  queued for this account, while cross-compilation still targets arm64 devices.
+- Signing note: the Packet Tunnel entitlement requires an Apple Developer Program
+  certificate with Network Extension capability (a free personal team is not enough).
 
 ### Building
 
