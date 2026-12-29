@@ -326,6 +326,9 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+				8756DA796F5C9D8DC3DE1425 /* adblock_hosts.txt in Resources */,
+				18D5271EC706D9A1E174B2F7 /* adblock_urls.txt in Resources */,
+				40765C4C8D1BADF993D0FB3A /* adblock_cosmetic.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

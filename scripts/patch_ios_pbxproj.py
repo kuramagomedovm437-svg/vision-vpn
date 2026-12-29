@@ -208,12 +208,12 @@ add = f"""\t\t{ids['pt_resources']} /* Resources */ = {{
 """
 text = text.replace("/* End PBXResourcesBuildPhase section */", add + "/* End PBXResourcesBuildPhase section */", 1)
 text = text.replace(
-    "\t\t\t\t97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,\n\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n/* End PBXResourcesBuildPhase section */",
+    "\t\t\t\t97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,\n\t\t\t);",
     "\t\t\t\t97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,\n"
     f"\t\t\t\t{ids['hosts_res']} /* adblock_hosts.txt in Resources */,\n"
     f"\t\t\t\t{ids['urls_res']} /* adblock_urls.txt in Resources */,\n"
     f"\t\t\t\t{ids['cosmetic_res']} /* adblock_cosmetic.txt in Resources */,\n"
-    "\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n/* End PBXResourcesBuildPhase section */",
+    "\t\t\t);",
     1,
 )
 
