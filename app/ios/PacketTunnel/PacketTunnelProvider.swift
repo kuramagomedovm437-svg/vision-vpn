@@ -21,7 +21,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     options: [String: NSObject]? = nil,
     completionHandler: @escaping (Error?) -> Void
   ) {
-    guard let proto = self.protocol as? NETunnelProviderProtocol,
+    guard let proto = self.protocolConfiguration as? NETunnelProviderProtocol,
       let providerConfig = proto.providerConfiguration,
       let config = providerConfig["config"] as? String, !config.isEmpty
     else {
@@ -182,13 +182,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       settings.ipv6Settings = v6
     }
 
-    let dns = NEDNSSettings(servers: ["172.19.0.2"])
-    if !ipv6.isEmpty {
-      // The engine answers on the IPv4 TUN DNS address; IPv6 DNS would bypass
-      // the hijack when IPv6 is enabled, so keep the v4 server only.
-      dns.servers = ["172.19.0.2"]
-    }
-    settings.dnsSettings = dns
+    // The engine hijacks DNS to its internal resolver; keep the v4 TUN DNS
+    // address even when IPv6 is enabled.
+    settings.dnsSettings = NEDNSSettings(servers: ["172.19.0.2"])
     return settings
   }
 
