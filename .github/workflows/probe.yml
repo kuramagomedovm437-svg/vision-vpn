@@ -1,0 +1,11 @@
+name: runner probe
+on:
+  push:
+    paths:
+      - "probe/**"
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: uname -a && echo linux-ok
