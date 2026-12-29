@@ -284,6 +284,13 @@ pt_common = """\t\t\t\tCLANG_ENABLE_MODULES = YES;
 \t\t\t\t\t"-lresolv",
 \t\t\t\t\t"-framework",
 \t\t\t\t\t"Foundation",
+\t\t\t\t\t"-framework",
+\t\t\t\t\t"UIKit",
+\t\t\t\t\t"-framework",
+\t\t\t\t\t"CoreFoundation",
+\t\t\t\t\t"-framework",
+\t\t\t\t\t"Security",
+\t\t\t\t\t"-lz",
 \t\t\t\t);
 \t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 \t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";

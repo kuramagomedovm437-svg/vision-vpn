@@ -805,6 +805,13 @@
 					"-lresolv",
 					"-framework",
 					"Foundation",
+					"-framework",
+					"UIKit",
+					"-framework",
+					"CoreFoundation",
+					"-framework",
+					"Security",
+					"-lz",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -849,6 +856,13 @@
 					"-lresolv",
 					"-framework",
 					"Foundation",
+					"-framework",
+					"UIKit",
+					"-framework",
+					"CoreFoundation",
+					"-framework",
+					"Security",
+					"-lz",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -892,6 +906,13 @@
 					"-lresolv",
 					"-framework",
 					"Foundation",
+					"-framework",
+					"UIKit",
+					"-framework",
+					"CoreFoundation",
+					"-framework",
+					"Security",
+					"-lz",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
