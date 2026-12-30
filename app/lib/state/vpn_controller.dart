@@ -345,17 +345,21 @@ class VpnController extends ChangeNotifier {
 
     _restored = true;
     var quickStart = false;
-    try {
-      quickStart = await _channel.invokeMethod<bool>('quickStart') ?? false;
-    } catch (_) {
-      // Not Android.
-    }
-    // The 4x1 widget's «Проверить» button: measured once the tunnel is up.
-    try {
-      _speedTestPending =
-          await _channel.invokeMethod<bool>('speedTest') ?? false;
-    } catch (_) {
-      // Not Android.
+    // These one-shot flags and the widget's speed-test trigger are Android-only;
+    // on iOS `speedTest` is the native throughput measurement itself.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        quickStart = await _channel.invokeMethod<bool>('quickStart') ?? false;
+      } catch (_) {
+        // Missing plugin on an older host build.
+      }
+      // The 4x1 widget's «Проверить» button: measured once the tunnel is up.
+      try {
+        _speedTestPending =
+            await _channel.invokeMethod<bool>('speedTest') ?? false;
+      } catch (_) {
+        // Missing plugin on an older host build.
+      }
     }
     _autoConnectPending = quickStart ||
         (autoConnect && defaultTargetPlatform == TargetPlatform.android);
@@ -371,15 +375,17 @@ class VpnController extends ChangeNotifier {
       startAutoUpdate();
       if (updateOnLaunch) unawaited(refreshIfOnline());
     }
-    // Initial launch through a share/deep link: the intent was captured before
-    // Dart was ready, so ask the native side once.
-    try {
-      final link = await _channel.invokeMethod<String>('deepLink');
-      if (link != null && link.trim().isNotEmpty) {
-        unawaited(addSubscription(link.trim()));
+    // Initial launch through a share/deep link (Android intents): the intent
+    // was captured before Dart was ready, so ask the native side once.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final link = await _channel.invokeMethod<String>('deepLink');
+        if (link != null && link.trim().isNotEmpty) {
+          unawaited(addSubscription(link.trim()));
+        }
+      } catch (_) {
+        // No link.
       }
-    } catch (_) {
-      // Not Android or no link.
     }
     // The UI process can be recreated while the service keeps running.
     try {

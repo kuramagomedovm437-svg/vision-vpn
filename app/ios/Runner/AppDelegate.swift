@@ -5,7 +5,7 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private static let channelName = "dev.example.vpn/engine"
+  private static let channelName = "vpn/service"
   private static let providerBundleId = "dev.example.vpnApp.PacketTunnel"
 
   private var engineChannel: FlutterMethodChannel?
