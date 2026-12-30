@@ -335,6 +335,7 @@ runner_link = """\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 \t\t\t\t\t"$(SRCROOT)/Libraries/libvpnengine.a",
 \t\t\t\t\t"-force_load",
 \t\t\t\t\t"$(SRCROOT)/Libraries/libvpn_ffi.a",
+\t\t\t\t\t"-Wl,-export_dynamic",
 \t\t\t\t\t"-lresolv",
 \t\t\t\t\t"-lz",
 \t\t\t\t\t"-framework",
