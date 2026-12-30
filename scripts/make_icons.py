@@ -6,6 +6,7 @@ PNG/ICO by hand so the build does not depend on ImageMagick or Pillow.
 Usage: python scripts/make_icons.py
 """
 
+import json
 import math
 import os
 import struct
@@ -225,13 +226,16 @@ def downsample(src, src_size, dst_size):
     return out
 
 
-def png_bytes(image):
+def png_bytes(image, alpha=True):
     size = len(image)
     raw = bytearray()
     for row in image:
         raw.append(0)
         for r, g, b, a in row:
-            raw.extend((r, g, b, a))
+            if alpha:
+                raw.extend((r, g, b, a))
+            else:
+                raw.extend((r, g, b))
 
     def chunk(tag, data):
         return (
@@ -241,7 +245,7 @@ def png_bytes(image):
             + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
         )
 
-    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", size, size, 8, 6 if alpha else 2, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
@@ -366,6 +370,38 @@ def main():
     with open(preview, "wb") as fh:
         fh.write(png_bytes(downsample(full, MASTER, 512)))
     print("png", preview)
+
+    # iOS app icon set: opaque full-bleed square (iOS applies its own mask and
+    # rejects alpha channels in App Store icons).
+    ios_assets = os.path.join(ROOT, "app", "ios", "Runner", "Assets.xcassets")
+    appicon_dir = os.path.join(ios_assets, "AppIcon.appiconset")
+    with open(os.path.join(appicon_dir, "Contents.json"), encoding="utf-8") as fh:
+        appicon_spec = json.load(fh)
+    ios_master = render(1024, 0.0)
+    icon_cache = {}
+    for entry in appicon_spec["images"]:
+        filename = entry.get("filename")
+        if not filename:
+            continue
+        points = float(entry["size"].split("x")[0])
+        scale = float(entry["scale"].rstrip("x"))
+        pixels = int(round(points * scale))
+        if pixels not in icon_cache:
+            icon_cache[pixels] = downsample(ios_master, 1024, pixels)
+        with open(os.path.join(appicon_dir, filename), "wb") as fh:
+            fh.write(png_bytes(icon_cache[pixels], alpha=False))
+    print("ios appicon", appicon_dir)
+
+    # Launch screen artwork: rounded icon matching the dark launch background.
+    launch_dir = os.path.join(ios_assets, "LaunchImage.imageset")
+    for filename, pixels in [
+        ("LaunchImage.png", 160),
+        ("LaunchImage@2x.png", 320),
+        ("LaunchImage@3x.png", 480),
+    ]:
+        with open(os.path.join(launch_dir, filename), "wb") as fh:
+            fh.write(png_bytes(render(pixels, 0.225)))
+    print("ios launch", launch_dir)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+// ignore: implementation_imports
+import 'package:flutter_rust_bridge/src/platform_types/_io.dart' show ExternalLibrary;
 import 'package:provider/provider.dart';
 
 import 'src/rust/api.dart' show initApp;
@@ -11,19 +15,72 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init();
-  await initApp();
-  final theme = VisionThemeController();
-  await theme.load();
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => VpnController()),
-        ChangeNotifierProvider.value(value: theme),
-      ],
-      child: const VisionApp(),
-    ),
-  );
+  try {
+    // On iOS the Rust static library is linked straight into the Runner
+    // executable (no libvpn_ffi.dylib / framework bundle), so symbols must be
+    // resolved from the current process instead of the default dylib loader.
+    await RustLib.init(
+      externalLibrary: Platform.isIOS
+          ? ExternalLibrary.process(iKnowHowToUseIt: true)
+          : null,
+    );
+    await initApp();
+    final theme = VisionThemeController();
+    await theme.load();
+    runApp(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => VpnController()),
+          ChangeNotifierProvider.value(value: theme),
+        ],
+        child: const VisionApp(),
+      ),
+    );
+  } catch (error, stack) {
+    debugPrint('Vision startup failed: $error\n$stack');
+    runApp(_StartupErrorApp(message: error.toString()));
+  }
+}
+
+class _StartupErrorApp extends StatelessWidget {
+  const _StartupErrorApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: const Color(0xFF10071C),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, color: Color(0xFFE9D5FF), size: 48),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Не удалось запустить Vision',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFB9A8CC), fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class VisionApp extends StatelessWidget {
