@@ -1,7 +1,6 @@
 import Foundation
 import NetworkExtension
 import WidgetKit
-import ControlCenter
 
 // Shared by the main app, the PacketTunnel extension and the VisionControl
 // widget extension. Keep this file free of UIKit/Flutter dependencies so all

@@ -601,8 +601,6 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -805,8 +803,6 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -850,8 +846,6 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -915,8 +909,6 @@
 					"-framework",
 					"Security",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -968,8 +960,6 @@
 					"-framework",
 					"Security",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1020,8 +1010,6 @@
 					"-framework",
 					"Security",
 					"-lz",
-					"-weak_framework",
-					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";

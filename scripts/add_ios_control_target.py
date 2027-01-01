@@ -266,7 +266,7 @@ def main() -> None:
         raise SystemExit(f"expected >= 6 -lz entries, got {count}")
     text = text.replace(
         marker,
-        marker + '\t\t\t\t\t"-weak_framework",\n\t\t\t\t\t"ControlCenter",\n',
+        marker + '',
     )
 
     def cfg(cid: str, name: str, debug: bool) -> str:

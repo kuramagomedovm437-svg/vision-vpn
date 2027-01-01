@@ -1,5 +1,4 @@
 import AppIntents
-import ControlCenter
 import Foundation
 import SwiftUI
 import WidgetKit
