@@ -4,14 +4,13 @@ import SwiftUI
 import WidgetKit
 
 /// Runs inside the VisionControl extension when the user taps the Control
-/// Center toggle. Uses the App Group state for the active profile label and
-/// NetworkExtension to start/stop the existing VPN configuration.
+/// Center toggle. Uses the App Group to start or stop the existing tunnel.
 @available(iOS 18.0, *)
 struct ToggleVisionVpnIntent: SetValueIntent {
-  static var title: LocalizedStringResource = "Vision VPN"
-  static var description = IntentDescription("Starts or stops the Vision VPN tunnel.")
+  static let title: LocalizedStringResource = "Vision VPN"
+  static let isDiscoverable = false
 
-  @Parameter(title: "Enabled")
+  @Parameter(title: "VPN")
   var value: Bool
 
   init() {}
@@ -24,7 +23,7 @@ struct ToggleVisionVpnIntent: SetValueIntent {
     do {
       try await SharedTunnelController.setEnabled(value)
     } catch {
-      VpnLog.error("WIDGET", "Control toggle failed: \(error.localizedDescription)")
+      VpnLog.error("WIDGET", "Toggle failed: \(error.localizedDescription)")
       throw error
     }
     return .result()
@@ -34,15 +33,27 @@ struct ToggleVisionVpnIntent: SetValueIntent {
 @available(iOS 18.0, *)
 struct VisionVpnControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
-    StaticControlConfiguration(kind: VpnSharedConfig.controlKind) {
+    StaticControlConfiguration(kind: VpnSharedConfig.controlKind, provider: Provider()) { isOn in
       ControlWidgetToggle(
         "Vision VPN",
-        isOn: SharedVpnState.isEnabled,
+        isOn: isOn,
         action: ToggleVisionVpnIntent()
-      )
+      ) { on in
+        Label(
+          on ? "VPN включён" : "VPN выключен",
+          systemImage: on ? "lock.shield.fill" : "lock.shield")
+      }
     }
     .displayName("Vision VPN")
-    .description("Connect or disconnect Vision VPN from Control Center.")
+    .description("Подключить или отключить Vision VPN из Пункта управления.")
+  }
+
+  struct Provider: ControlValueProvider {
+    let previewValue = false
+
+    func currentValue() async throws -> Bool {
+      SharedVpnState.isEnabled
+    }
   }
 }
 
