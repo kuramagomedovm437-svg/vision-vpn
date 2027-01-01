@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,37 +8,239 @@ import '../../state/vpn_controller.dart';
 import '../../theme/app_theme.dart';
 
 Future<void> showEngineLog(BuildContext context, VpnController vpn) async {
-  final colors = VisionColors.of(context);
-  final log = await vpn.engineLog(80);
-  if (!context.mounted) return;
-  await showDialog<void>(
+  await showModalBottomSheet<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: colors.surface,
-      title: const Text('Лог движка'),
-      content: SizedBox(
-        width: 560,
-        height: 340,
-        child: SingleChildScrollView(
-          child: SelectableText(
-            log.isEmpty ? 'Лог пуст' : log,
-            style: TextStyle(
-              color: colors.muted,
-              fontSize: 11,
-              fontFamily: 'Consolas',
-              height: 1.45,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _SecurityLogSheet(vpn: vpn),
+  );
+}
+
+/// Live log viewer for the shared App Group log. Shows tunnel status changes,
+/// engine output and errors; lets the user export the .log file through the
+/// iOS Share Sheet (UIActivityViewController) or clear the buffer.
+class _SecurityLogSheet extends StatefulWidget {
+  const _SecurityLogSheet({required this.vpn});
+
+  final VpnController vpn;
+
+  @override
+  State<_SecurityLogSheet> createState() => _SecurityLogSheetState();
+}
+
+class _SecurityLogSheetState extends State<_SecurityLogSheet> {
+  Timer? _timer;
+  String _log = '';
+  bool _loading = true;
+  bool _exporting = false;
+  bool _follow = true;
+  final _scroll = ScrollController();
+
+  bool get _isIOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 1400),
+      (_) => _load(silent: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    final text = await widget.vpn.readLogs(600);
+    if (!mounted) return;
+    if (silent && text == _log) return;
+    final wasNearBottom = !_scroll.hasClients ||
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 80;
+    setState(() {
+      _log = text;
+      _loading = false;
+    });
+    if (_follow && wasNearBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  Future<void> _export() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final path = await widget.vpn.exportLogs();
+    if (!mounted) return;
+    setState(() => _exporting = false);
+    if (path == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Экспорт лога доступен на iOS'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _clear() async {
+    await widget.vpn.clearLogs();
+    if (!mounted) return;
+    setState(() => _log = '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = VisionColors.of(context);
+    final statusColor = widget.vpn.running
+        ? const Color(0xFF39D98A)
+        : (widget.vpn.error != null ? colors.danger : colors.muted);
+    final statusText = widget.vpn.running
+        ? 'VPN подключён'
+        : (widget.vpn.error != null ? 'Ошибка' : 'VPN отключён');
+    final logStyle = TextStyle(
+      color: colors.muted,
+      fontSize: 11.5,
+      fontFamily: 'Consolas',
+      height: 1.45,
+    );
+    return DraggableScrollableSheet(
+      initialChildSize: 0.86,
+      minChildSize: 0.5,
+      maxChildSize: 0.96,
+      expand: false,
+      builder: (context, sheetController) {
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(24),
             ),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Закрыть'),
-        ),
-      ],
-    ),
-  );
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: colors.muted.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Icon(Icons.shield_outlined, color: colors.accent, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Журнал и безопасность',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              statusText,
+                              style: TextStyle(
+                                color: statusColor,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Очистить',
+                    onPressed: _clear,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                  ),
+                  if (_isIOS)
+                    FilledButton.tonalIcon(
+                      onPressed: _exporting ? null : _export,
+                      icon: _exporting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.ios_share_rounded, size: 16),
+                      label: const Text('Экспорт'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: colors.background,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: colors.muted.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: _loading
+                      ? Center(
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colors.accent,
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          controller: _scroll,
+                          padding: const EdgeInsets.all(12),
+                          child: SelectableText(
+                            _log.trim().isEmpty
+                                ? 'Лог пуст. Подключитесь к VPN — здесь появятся '
+                                      'события туннеля, ошибки и вывод движка.'
+                                : _log,
+                            style: logStyle,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Лог обновляется автоматически. На iOS файл .log сохраняется '
+                'через меню «Поделиться».',
+                style: TextStyle(color: colors.muted, fontSize: 10.5),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 Future<void> showTelegramHelp(BuildContext context, VpnController vpn) async {

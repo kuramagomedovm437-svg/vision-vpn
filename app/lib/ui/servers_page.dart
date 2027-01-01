@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../state/vpn_controller.dart';
 import '../theme/app_theme.dart';
 import 'subscriptions_page.dart';
+import 'widgets/auto_tile.dart';
 import 'widgets/common.dart';
 import 'widgets/dialogs.dart';
 import 'widgets/server_tile.dart';
@@ -136,6 +137,28 @@ class _ServersPageState extends State<ServersPage> {
           ],
         ),
         const SizedBox(height: 12),
+        if (vpn.nodes.isNotEmpty &&
+            !_favoritesOnly &&
+            _search.text.trim().isEmpty) ...[
+          VisionCard(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              children: [
+                for (final mode in vpn.autoModes)
+                  AutoModeTile(
+                    mode: mode,
+                    ping: vpn.autoPing(mode),
+                    protocol: vpn.autoProtocol(mode),
+                    active: vpn.activeAutoId == mode.id,
+                    running: vpn.running,
+                    busy: vpn.busy,
+                    onTap: () => vpn.connectAuto(mode.id),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (vpn.nodes.isEmpty)
           VisionCard(
             child: EmptyState(

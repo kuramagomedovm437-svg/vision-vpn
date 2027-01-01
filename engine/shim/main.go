@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -266,6 +267,24 @@ func vpn_engine_stop() C.int {
 	}
 	_ = instance.Close()
 	instance = nil
+	return 0
+}
+
+//export vpn_engine_set_memory_limit
+func vpn_engine_set_memory_limit(limit C.longlong) C.int {
+	if limit > 0 {
+		debug.SetMemoryLimit(int64(limit))
+	}
+	// Network extensions are killed by jetsam at ~50 MB. Collect sooner so the
+	// Go heap stays inside that budget instead of growing to GOGC=100.
+	debug.SetGCPercent(35)
+	return 0
+}
+
+//export vpn_engine_free_memory
+func vpn_engine_free_memory() C.int {
+	runtime.GC()
+	debug.FreeOSMemory()
 	return 0
 }
 

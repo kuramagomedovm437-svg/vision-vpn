@@ -26,6 +26,23 @@ const dnsPresets = <DnsPreset>[
   DnsPreset('Google (DoT)', 'tls://8.8.8.8'),
 ];
 
+/// One "AUTO" profile from the server list (e.g. «Быстрый | AUTO»). It is a
+/// virtual profile: when tapped the app pings its candidate nodes and connects
+/// to the one with the best score (latency + measured throughput + health).
+class AutoMode {
+  const AutoMode({
+    required this.id,
+    required this.emoji,
+    required this.title,
+  });
+
+  final String id;
+  final String emoji;
+  final String title;
+
+  String get label => '$emoji $title | AUTO';
+}
+
 /// One app row in the traffic screen (Android usage access).
 class UsageEntry {
   UsageEntry({
@@ -145,6 +162,101 @@ class VpnController extends ChangeNotifier {
   /// Server list order: `default`, `ping` (fastest first) or `name`.
   String sortBy = 'default';
 
+  /// Currently active AUTO profile, or null for a manual server selection.
+  String? activeAutoId;
+
+  static const autoModeCatalog = <AutoMode>[
+    AutoMode(id: 'fast', emoji: '⚡', title: 'Быстрый'),
+    AutoMode(id: 'other', emoji: '🌍', title: 'Остальные'),
+    AutoMode(id: 'gemini', emoji: '⭐', title: 'Gemini'),
+    AutoMode(id: 'lte', emoji: '📱', title: 'LTE'),
+  ];
+
+  List<AutoMode> get autoModes => autoModeCatalog;
+
+  AutoMode? autoModeById(String? id) {
+    if (id == null) return null;
+    for (final m in autoModeCatalog) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  AutoMode? get activeAutoMode => autoModeById(activeAutoId);
+
+  /// Maps a server name to one AUTO bucket. LTE/mobile nodes get their own
+  /// group, premium "Gemini" nodes another, and the remaining well-known
+  /// western locations form "Остальные"; everything else is "Быстрый".
+  /// The order matters: «LTE - Швейцария» is LTE, not Остальные.
+  static String autoGroupOfName(String name) {
+    final n = name.toLowerCase();
+    if (RegExp(r'(lte|4g|5g|mobile|моб|сотов|\bмтс\b|\bбилайн\b|\bмегафон\b)')
+        .hasMatch(n)) {
+      return 'lte';
+    }
+    if (RegExp(r'(gemini|premium|премиум|pro\b)').hasMatch(n)) {
+      return 'gemini';
+    }
+    if (RegExp(
+            r'(🇪🇺|🇩🇪|🇳🇱|🇫🇮|🇵🇱|🇫🇷|🇬🇧|🇺🇸|🇨🇦|🇯🇵|🇸🇬|🇭🇰|🇹🇷|🇮🇱|🇨🇭|🇳🇴|🇸🇪|🇦🇹|🇧🇪|🇪🇸|🇮🇹|🇨🇿|🇪🇪|🇱🇻|🇱🇹|🇦🇪|🇰🇷|🇦🇺|🇮🇪|🇩🇰|🇷🇴|герман|german|нидер|nether|финл|finland|польш|poland|франц|france|британ|united kingdom|london|сша|usa|америк|канад|canada|япон|japan|сингап|singapore|гонкон|hong kong|турц|turkey|израил|israel|швейц|swiss|норвег|norway|швец|sweden|австр|austria|испан|spain|итал|italy|чехи|czech|эстон|eston|латв|latvia|литв|lithuan|корея|korea|австрал|australia)')
+        .hasMatch(n)) {
+      return 'other';
+    }
+    return 'fast';
+  }
+
+  List<rust.NodeDto> nodesForAuto(String id) =>
+      nodes.where((n) => autoGroupOfName(n.name) == id).toList();
+
+  int? pingForAuto(AutoMode mode) {
+    int? best;
+    for (final n in nodesForAuto(mode.id)) {
+      final p = pings[n.rawUri];
+      if (p != null && p > 0 && (best == null || p < best)) best = p;
+    }
+    return best;
+  }
+
+  int? autoPing(AutoMode mode) => pingForAuto(mode);
+
+  /// Protocol tag shown on an AUTO row: the selected node when it belongs to
+  /// the group, otherwise the first candidate.
+  String autoProtocol(AutoMode mode) {
+    final list = nodesForAuto(mode.id);
+    if (list.isEmpty) return 'VLESS | TCP | Reality | JSON';
+    final current = selected;
+    final node = current != null && autoGroupOfName(current.name) == mode.id
+        ? current
+        : list.first;
+    return protocolTagFor(node);
+  }
+
+  /// Human-readable protocol chain, e.g. `VLESS | WebSocket | TLS | JSON` or
+  /// `VLESS | TCP | Reality | JSON` (the tag line in the Happ server list).
+  static String protocolTagFor(rust.NodeDto n) {
+    final transport = n.transport.toLowerCase();
+    final security = n.security.toLowerCase();
+    final parts = <String>['VLESS'];
+    if (transport.contains('ws') || transport.contains('websocket')) {
+      parts.add('WebSocket');
+    } else if (transport.contains('grpc')) {
+      parts.add('gRPC');
+    } else if (transport.contains('http')) {
+      parts.add('HTTPUpgrade');
+    } else {
+      parts.add('TCP');
+    }
+    if (security.contains('reality')) {
+      parts.add('Reality');
+    } else if (security.contains('tls')) {
+      parts.add('TLS');
+    } else {
+      parts.add('None');
+    }
+    parts.add('JSON');
+    return parts.join(' | ');
+  }
+
   /// Connect automatically after launch (Android only).
   bool autoConnect = false;
 
@@ -178,10 +290,48 @@ class VpnController extends ChangeNotifier {
   String _geoGeosite = '';
   String _geoGeoip = '';
   final List<String> _pendingAdds = [];
+  String _sharedSig = '';
 
   VpnController() {
     _channel.setMethodCallHandler(_onNative);
     _restore();
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    unawaited(_syncSharedState());
+  }
+
+  /// Mirrors the connection state and active profile into the iOS App Group
+  /// (read by AppDelegate, PacketTunnel and the Control Center widget). Only
+  /// sends when something meaningful changed, so per-second traffic ticks do
+  /// not flood the platform channel.
+  Future<void> _syncSharedState() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    final auto = activeAutoMode;
+    final tag = selected == null ? '' : protocolTagFor(selected!);
+    final payload = <String, dynamic>{
+      'running': running,
+      'busy': busy,
+      'status': busy ? 'connecting' : (running ? 'connected' : 'disconnected'),
+      'error': error ?? '',
+      'nodeName': selected?.name ?? '',
+      'protocolTag': tag,
+      'profileId': activeAutoId ?? (selected?.rawUri ?? ''),
+      'profileTitle': auto != null ? auto.label : (selected?.name ?? 'Vision VPN'),
+      'autoModeId': activeAutoId ?? '',
+      'autoModeTitle': auto?.title ?? '',
+      'appVersion': '1.0',
+    };
+    final sig = jsonEncode(payload);
+    if (sig == _sharedSig) return;
+    _sharedSig = sig;
+    try {
+      await _channel.invokeMethod<void>('syncState', payload);
+    } catch (_) {
+      // Older host builds / tests without the native side: ignore.
+    }
   }
 
   /// Android: the service reports its real state (also when the user taps
@@ -256,6 +406,7 @@ class VpnController extends ChangeNotifier {
     pingMode = p.getString('ping.mode') ?? pingMode;
     autoConnect = p.getBool('conn.auto') ?? autoConnect;
     autoBest = p.getBool('conn.best') ?? autoBest;
+    activeAutoId = autoModeById(p.getString('auto.mode'))?.id;
     perAppMode = p.getString('perapp.mode') ?? perAppMode;
     perAppPackages = p.getStringList('perapp.list') ?? perAppPackages;
     geoRules = p.getBool('routing.geo') ?? geoRules;
@@ -793,6 +944,10 @@ class VpnController extends ChangeNotifier {
   /// Falls back to the selected node when every server timed out.
   Future<rust.NodeDto?> bestNode() async {
     if (nodes.isEmpty) return null;
+    if (activeAutoId != null) {
+      final autoBest = await bestForAuto(activeAutoId!);
+      if (autoBest != null) return autoBest;
+    }
     final last = _lastPingAt;
     if (last == null ||
         DateTime.now().difference(last) > const Duration(minutes: 2)) {
@@ -818,6 +973,83 @@ class VpnController extends ChangeNotifier {
     if (best == null) return;
     if (running) await disconnect();
     await connect(best);
+  }
+
+  /// Picks the best node inside an AUTO group. Pings first when the cached
+  /// results are missing or stale; nodes with no successful ping are skipped
+  /// when at least one live candidate exists.
+  Future<rust.NodeDto?> bestForAuto(String id) async {
+    final mode = autoModeById(id);
+    if (mode == null) return null;
+    final list = nodesForAuto(mode.id);
+    if (list.isEmpty) return null;
+    final stale = _lastPingAt == null ||
+        DateTime.now().difference(_lastPingAt!) > const Duration(minutes: 5);
+    final missing = list.any((n) {
+      final p = pings[n.rawUri];
+      return p == null || p <= 0;
+    });
+    if (stale || missing) {
+      if (!pinging) {
+        await pingAll();
+      } else {
+        // A ping pass is already running (e.g. after refresh); wait for it
+        // instead of picking a node from stale/partial results.
+        for (var i = 0; i < 60 && pinging; i++) {
+          await Future.delayed(const Duration(milliseconds: 100));
+        }
+      }
+    }
+    rust.NodeDto? best;
+    var bestScore = 1 << 30;
+    for (final n in list) {
+      final p = pings[n.rawUri];
+      if (p == null || p <= 0) continue;
+      if (n.port <= 0) continue;
+      final score = scoreOf(n);
+      if (score < bestScore) {
+        bestScore = score;
+        best = n;
+      }
+    }
+    if (best != null) return best;
+    // No live node right now: fall back to the healthiest configured one so
+    // the tunnel can still try and fail over later.
+    final fallback = List<rust.NodeDto>.from(list)
+      ..sort((a, b) => scoreOf(a).compareTo(scoreOf(b)));
+    return fallback.first;
+  }
+
+  /// Taps an AUTO profile: remembers it, pings the group and connects to the
+  /// lowest-latency node (switching immediately if already connected).
+  Future<void> connectAuto(String id) async {
+    if (busy) return;
+    final mode = autoModeById(id);
+    if (mode == null) return;
+    final list = nodesForAuto(id);
+    if (list.isEmpty) {
+      error = 'В профиле «${mode.title}» пока нет серверов';
+      notifyListeners();
+      return;
+    }
+    activeAutoId = id;
+    await _save('auto.mode', id);
+    error = null;
+    notifyListeners();
+    final best = await bestForAuto(id);
+    if (best == null) return;
+    selected = best;
+    await _save('sub.selected', best.rawUri);
+    notifyListeners();
+    if (running) await disconnect();
+    await connect(best);
+  }
+
+  /// Re-selects the best node of the current AUTO profile (watchdog/failover).
+  Future<rust.NodeDto?> activeAutoBest() async {
+    final id = activeAutoId;
+    if (id == null) return null;
+    return bestForAuto(id);
   }
 
   /// Android Quick Settings tile: connect to the selected/best server.
@@ -942,6 +1174,9 @@ class VpnController extends ChangeNotifier {
         await _channel.invokeMethod<void>('start', {
           'config': config,
           'name': node.name,
+          'protocol': protocolTagFor(node),
+          'autoModeId': activeAutoId ?? '',
+          'autoModeTitle': activeAutoMode?.title ?? '',
           'ping': pings[node.rawUri] ?? -1,
           'mtu': effectiveMtu,
           'host': node.address,
@@ -1102,7 +1337,17 @@ class VpnController extends ChangeNotifier {
   Future<void> _failover() async {
     if (_failoverActive || busy || !running) return;
     final current = selected?.rawUri;
-    final candidates = nodes.where((n) => n.rawUri != current).toList();
+    var candidates = nodes
+        .where((n) =>
+            n.rawUri != current &&
+            (activeAutoId == null ||
+                autoGroupOfName(n.name) == activeAutoId))
+        .toList();
+    // A single-node AUTO group: fall back to any other configured server.
+    if (candidates.isEmpty) {
+      candidates =
+          nodes.where((n) => n.rawUri != current).toList();
+    }
     candidates.sort((a, b) => scoreOf(a).compareTo(scoreOf(b)));
     if (candidates.isEmpty) {
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -1129,14 +1374,48 @@ class VpnController extends ChangeNotifier {
   Future<String> engineLog([int lines = 40]) async {
     try {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        return await _channel
-                .invokeMethod<String>('logs', {'lines': lines}) ??
-            '';
+        return await readLogs(lines);
       }
       return await rust.engineLog(lines: lines);
     } catch (e) {
       return 'log unavailable: $e';
     }
+  }
+
+  /// Reads the shared App Group log (main app + PacketTunnel + engine output).
+  Future<String> readLogs([int lines = 400]) async {
+    try {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final text = await _channel
+            .invokeMethod<String>('readLogs', {'lines': lines});
+        return text ?? '';
+      }
+      return await rust.engineLog(lines: lines);
+    } catch (e) {
+      return 'log unavailable: $e';
+    }
+  }
+
+  /// Copies the shared log and opens the iOS Share Sheet. Returns the exported
+  /// file path, or null when the platform does not support it.
+  Future<String?> exportLogs() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('exportLogFile');
+    } catch (e) {
+      error = 'Не удалось экспортировать лог: $e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<void> clearLogs() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('clearLogs');
+    } catch (_) {}
   }
 
   bool _switching = false;
@@ -1146,6 +1425,10 @@ class VpnController extends ChangeNotifier {
   void select(rust.NodeDto node) {
     final changed = selected?.rawUri != node.rawUri;
     selected = node;
+    if (activeAutoId != null) {
+      activeAutoId = null;
+      _prefs?.remove('auto.mode');
+    }
     _save('sub.selected', node.rawUri);
     notifyListeners();
     if (changed && running && !busy && !_switching) {

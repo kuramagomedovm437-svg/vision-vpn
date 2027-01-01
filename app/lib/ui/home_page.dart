@@ -6,6 +6,7 @@ import '../src/rust/api.dart';
 import '../state/vpn_controller.dart';
 import '../theme/app_theme.dart';
 import 'subscriptions_page.dart';
+import 'widgets/auto_tile.dart';
 import 'widgets/common.dart';
 import 'widgets/dialogs.dart';
 import 'widgets/power_orb.dart';
@@ -182,6 +183,33 @@ class _HomePageState extends State<HomePage> {
                   onPaste: () => _paste(vpn),
                   onRefresh: vpn.refresh,
                 ),
+                if (vpn.nodes.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  SectionLabel(
+                    'AUTO-режимы',
+                    trailing: Text(
+                      'лучший сервер группы',
+                      style: TextStyle(color: colors.muted, fontSize: 10),
+                    ),
+                  ),
+                  VisionCard(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      children: [
+                        for (final mode in vpn.autoModes)
+                          AutoModeTile(
+                            mode: mode,
+                            ping: vpn.autoPing(mode),
+                            protocol: vpn.autoProtocol(mode),
+                            active: vpn.activeAutoId == mode.id,
+                            running: vpn.running,
+                            busy: vpn.busy,
+                            onTap: () => vpn.connectAuto(mode.id),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 SectionLabel(
                   'Серверы',

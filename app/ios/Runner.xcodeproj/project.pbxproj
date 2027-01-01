@@ -23,6 +23,11 @@
 		40765C4C8D1BADF993D0FB3A /* adblock_cosmetic.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8CB890D99D18C5FC23A9F770 /* adblock_cosmetic.txt */; };
 		8448528C92007AD18B1F5B76 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE174A943C8FBB3DE0160F9B /* PacketTunnelProvider.swift */; };
 		3092E1E1A56CD32AD8E8C22A /* PacketTunnel.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 97C018957F268CD78598710D /* PacketTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA1000000000000000000003 /* VpnShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000002 /* VpnShared.swift */; };
+		AA1000000000000000000004 /* VpnShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000002 /* VpnShared.swift */; };
+		AA1000000000000000000005 /* VpnShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000002 /* VpnShared.swift */; };
+		AA1000000000000000000015 /* VisionControlWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000010 /* VisionControlWidget.swift */; };
+		AA1000000000000000000016 /* VisionControl.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000014 /* VisionControl.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -39,6 +44,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 38DDFBE043628929A62EEB9C;
 			remoteInfo = PacketTunnel;
+		};
+		AA1000000000000000000030 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA1000000000000000000050;
+			remoteInfo = VisionControl;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -60,6 +72,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				3092E1E1A56CD32AD8E8C22A /* PacketTunnel.appex in Embed App Extensions */,
+				AA1000000000000000000016 /* VisionControl.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -97,6 +110,11 @@
 		0D05A123EC639F5BF60026C5 /* PacketTunnel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PacketTunnel.entitlements; sourceTree = "<group>"; };
 		E650C287454C920605806D5B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		97C018957F268CD78598710D /* PacketTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA1000000000000000000002 /* VpnShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VpnShared.swift; sourceTree = "<group>"; };
+		AA1000000000000000000010 /* VisionControlWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionControlWidget.swift; sourceTree = "<group>"; };
+		AA1000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA1000000000000000000012 /* VisionControl.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VisionControl.entitlements; sourceTree = "<group>"; };
+		AA1000000000000000000014 /* VisionControl.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VisionControl.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -109,6 +127,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		17ACB17BDB90376BE4621EA5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1000000000000000000021 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -146,6 +171,8 @@
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				A24A6AC678958208249EC452 /* PacketTunnel */,
+				AA1000000000000000000001 /* Shared */,
+				AA1000000000000000000013 /* VisionControl */,
 				AA03E168DB9D7047CE23F9CA /* Libraries */,
 			);
 			sourceTree = "<group>";
@@ -156,6 +183,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				97C018957F268CD78598710D /* PacketTunnel.appex */,
+				AA1000000000000000000014 /* VisionControl.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -202,6 +230,24 @@
 			path = PacketTunnel;
 			sourceTree = "<group>";
 		};
+		AA1000000000000000000001 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				AA1000000000000000000002 /* VpnShared.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		AA1000000000000000000013 /* VisionControl */ = {
+			isa = PBXGroup;
+			children = (
+				AA1000000000000000000010 /* VisionControlWidget.swift */,
+				AA1000000000000000000011 /* Info.plist */,
+				AA1000000000000000000012 /* VisionControl.entitlements */,
+			);
+			path = VisionControl;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -238,6 +284,7 @@
 			);
 			dependencies = (
 				DC62E094931A5BA76F0F902F /* PBXTargetDependency */,
+				AA1000000000000000000031 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -264,6 +311,23 @@
 			productReference = 97C018957F268CD78598710D /* PacketTunnel.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AA1000000000000000000050 /* VisionControl */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA1000000000000000000043 /* Build configuration list for PBXNativeTarget "VisionControl" */;
+			buildPhases = (
+				AA1000000000000000000020 /* Sources */,
+				AA1000000000000000000021 /* Frameworks */,
+				AA1000000000000000000022 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VisionControl;
+			productName = VisionControl;
+			productReference = AA1000000000000000000014 /* VisionControl.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -284,6 +348,9 @@
 					};
 					38DDFBE043628929A62EEB9C = {
 						CreatedOnToolsVersion = 15.0;
+					};
+					AA1000000000000000000050 = {
+						CreatedOnToolsVersion = 18.0;
 					};
 				};
 			};
@@ -306,6 +373,7 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				38DDFBE043628929A62EEB9C /* PacketTunnel */,
+				AA1000000000000000000050 /* VisionControl */,
 			);
 		};
 /* End PBXProject section */
@@ -333,6 +401,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		48EA645CA6C463E23261D622 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1000000000000000000022 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -389,6 +464,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				AA1000000000000000000003 /* VpnShared.swift in Sources */,
 				42F4DF1029A0080B7562EFED /* BrowserView.swift in Sources */,
 				1D9D3B795FE8042590A8F070 /* AdBlocker.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
@@ -401,6 +477,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				8448528C92007AD18B1F5B76 /* PacketTunnelProvider.swift in Sources */,
+				AA1000000000000000000004 /* VpnShared.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1000000000000000000020 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA1000000000000000000005 /* VpnShared.swift in Sources */,
+				AA1000000000000000000015 /* VisionControlWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -416,6 +502,11 @@
 			isa = PBXTargetDependency;
 			target = 38DDFBE043628929A62EEB9C /* PacketTunnel */;
 			targetProxy = C0971E5F87DE799A0AA106D9 /* PBXContainerItemProxy */;
+		};
+		AA1000000000000000000031 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA1000000000000000000050 /* VisionControl */;
+			targetProxy = AA1000000000000000000030 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -510,6 +601,8 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -712,6 +805,8 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -755,6 +850,8 @@
 					"-Wl,-export_dynamic",
 					"-lresolv",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 					"-framework",
 					"Security",
 					"-framework",
@@ -818,6 +915,8 @@
 					"-framework",
 					"Security",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -869,6 +968,8 @@
 					"-framework",
 					"Security",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -919,8 +1020,95 @@
 					"-framework",
 					"Security",
 					"-lz",
+					"-weak_framework",
+					"ControlCenter",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.PacketTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Profile;
+		};
+		AA1000000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = VisionControl/VisionControl.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VisionControl/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.ControlWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		AA1000000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = VisionControl/VisionControl.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VisionControl/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.ControlWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		AA1000000000000000000042 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = VisionControl/VisionControl.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VisionControl/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.example.vpnApp.ControlWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
@@ -969,6 +1157,16 @@
 				F55D7E656CFC50A02DC0348A /* Debug */,
 				EDB73B513A4922B7528EC290 /* Release */,
 				32DC6F61A2CD95BF711897FA /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA1000000000000000000043 /* Build configuration list for PBXNativeTarget "VisionControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA1000000000000000000040 /* Debug */,
+				AA1000000000000000000041 /* Release */,
+				AA1000000000000000000042 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
