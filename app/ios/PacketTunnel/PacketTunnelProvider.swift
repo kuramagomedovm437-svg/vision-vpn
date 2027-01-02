@@ -67,7 +67,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     VpnLog.info(
       "TUNNEL",
       "config parsed bytes=\(config.utf8.count) addresses=\(meta.addresses.joined(separator: ",")) "
-        + "dns=\(meta.dnsServers.count) mtu=\(meta.mtu.intValue)")
+        + "dns=\(meta.dnsServers.count) mtu=\(meta.mtu)")
     let settings = buildNetworkSettings(meta: meta, providerConfig: providerConfig)
     VpnLog.info("TUNNEL", "applying NetworkSettings mtu=\(settings.mtu?.intValue ?? 0)")
     setTunnelNetworkSettings(settings) { [weak self] error in
