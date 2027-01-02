@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
@@ -14,11 +15,15 @@ import (
 
 // iosPlatform hands the NEPacketTunnelProvider tun fd to sing-box.
 type iosPlatform struct {
-	fd int
+	fd                 int
+	includeAllNetworks bool
 }
 
 func newPlatformInterface(fd int) adapter.PlatformInterface {
-	return &iosPlatform{fd: fd}
+	return &iosPlatform{
+		fd:                 fd,
+		includeAllNetworks: atomic.LoadInt64(&platformIncludeAllNetworks) != 0,
+	}
 }
 
 func (p *iosPlatform) Initialize(networkManager adapter.NetworkManager) error {
@@ -59,7 +64,7 @@ func (p *iosPlatform) UnderNetworkExtension() bool { return true }
 
 func (p *iosPlatform) UnderAppStore() bool { return false }
 
-func (p *iosPlatform) NetworkExtensionIncludeAllNetworks() bool { return true }
+func (p *iosPlatform) NetworkExtensionIncludeAllNetworks() bool { return p.includeAllNetworks }
 
 func (p *iosPlatform) ClearDNSCache() {}
 

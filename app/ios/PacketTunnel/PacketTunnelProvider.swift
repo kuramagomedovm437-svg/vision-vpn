@@ -1,5 +1,7 @@
+import Darwin
 import Foundation
 import NetworkExtension
+import ObjectiveC
 
 /// Network Extension packet tunnel that hosts the Go sing-box engine.
 ///
@@ -36,7 +38,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         domain: "dev.example.vpnApp.PacketTunnel", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "VPN configuration is missing"])
       VpnLog.error("TUNNEL", "startTunnel failed: providerConfiguration has no config")
-      SharedVpnState.setConnection(running: false, status: "error", error: error.localizedDescription)
+      SharedVpnState.setConnection(
+        running: false, status: "error", error: error.localizedDescription, reloadControls: false)
       completionHandler(error)
       return
     }
@@ -48,19 +51,31 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     VpnLog.info(
       "TUNNEL",
       "startTunnel requested node=\"\(nodeName)\" protocol=\"\(protocolTag)\" auto=\"\(autoModeTitle)\"")
+    guard !engineStarted else {
+      completionHandler(nil)
+      return
+    }
     SharedVpnState.setProfile(
       profileId: autoModeId.isEmpty ? nodeName : autoModeId,
       profileTitle: autoModeTitle.isEmpty ? nodeName : autoModeTitle,
-      nodeName: nodeName, protocolTag: protocolTag, autoModeId: autoModeId, autoModeTitle: autoModeTitle)
-    SharedVpnState.setConnection(running: true, status: "connecting", error: nil)
+      nodeName: nodeName, protocolTag: protocolTag, autoModeId: autoModeId, autoModeTitle: autoModeTitle,
+      reloadControls: false)
+    SharedVpnState.setConnection(
+      running: true, status: "connecting", error: nil, reloadControls: false)
 
-    parseConfigMeta(config)
-    let settings = buildNetworkSettings(config: config, providerConfig: providerConfig)
+    let meta = parseConfigMeta(config)
+    VpnLog.info(
+      "TUNNEL",
+      "config parsed bytes=\(config.utf8.count) addresses=\(meta.addresses.joined(separator: ",")) "
+        + "dns=\(meta.dnsServers.count) mtu=\(meta.mtu.intValue)")
+    let settings = buildNetworkSettings(meta: meta, providerConfig: providerConfig)
+    VpnLog.info("TUNNEL", "applying NetworkSettings mtu=\(settings.mtu?.intValue ?? 0)")
     setTunnelNetworkSettings(settings) { [weak self] error in
       if let error = error {
+        let message = "Настройки туннеля отклонены iOS: \(error.localizedDescription)"
         VpnLog.error("TUNNEL", "setTunnelNetworkSettings failed: \(error.localizedDescription)")
         SharedVpnState.setConnection(
-          running: false, status: "error", error: error.localizedDescription)
+          running: false, status: "error", error: message, reloadControls: false)
         completionHandler(error)
         return
       }
@@ -83,39 +98,54 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       completionHandler(nil)
       return
     }
-    let fd = (packetFlow.value(forKeyPath: "socket.fileDescriptor") as? NSNumber)?.int32Value ?? -1
+    // KVC on the private `socket.fileDescriptor` key path can raise
+    // NSUnknownKeyException (uncatchable in Swift), so verify that KVC can
+    // resolve each key (getter or backing ivar) before reading it.
+    let fd = packetFlowSocketFD()
     guard fd >= 0 else {
+      let message = "Не удалось получить файловый дескриптор TUN"
       let error = NSError(
         domain: "dev.example.vpnApp.PacketTunnel", code: 2,
-        userInfo: [NSLocalizedDescriptionKey: "Failed to obtain TUN file descriptor"])
+        userInfo: [NSLocalizedDescriptionKey: message])
       VpnLog.error("TUNNEL", "packetFlow socket.fileDescriptor is missing")
-      SharedVpnState.setConnection(running: false, status: "error", error: error.localizedDescription)
+      SharedVpnState.setConnection(
+        running: false, status: "error", error: message, reloadControls: false)
       completionHandler(error)
       return
     }
 
     VpnLog.info("TUNNEL", "TUN fd=\(fd); lowering Go memory limit before engine start")
     _ = vpn_engine_set_memory_limit(40 * 1024 * 1024)
+    let includeAllNetworks =
+      (self.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks ?? false
+    _ = vpn_engine_set_include_all_networks(includeAllNetworks ? 1 : 0)
     if vpn_engine_set_fd(fd) != 0 {
+      let message = "Движок не принял TUN-дескриптор"
       let error = NSError(
         domain: "dev.example.vpnApp.PacketTunnel", code: 3,
-        userInfo: [NSLocalizedDescriptionKey: "Failed to pass TUN fd to the engine"])
+        userInfo: [NSLocalizedDescriptionKey: message])
       VpnLog.error("TUNNEL", "vpn_engine_set_fd(\(fd)) failed")
-      SharedVpnState.setConnection(running: false, status: "error", error: error.localizedDescription)
+      SharedVpnState.setConnection(
+        running: false, status: "error", error: message, reloadControls: false)
       completionHandler(error)
       return
     }
 
+    VpnLog.info("TUNNEL", "starting sing-box engine node=\(SharedVpnState.nodeName)")
     let rc = config.withCString { ptr in
       vpn_engine_start(UnsafeMutablePointer(mutating: ptr))
     }
     if rc != 0 {
       flushEngineLogs(force: true)
       let tail = engineLogText(lines: 40)
-      let message = "sing-box failed to start (code \(rc))"
+      let lastLine = tail.split(separator: "\n").last.map(String.init) ?? ""
+      let message =
+        "Движок sing-box не запустился (код \(rc))"
+        + (lastLine.isEmpty ? "" : ": \(lastLine.prefix(240))")
       VpnLog.error("TUNNEL", "\(message)\n\(tail)")
       _ = vpn_engine_free_memory()
-      SharedVpnState.setConnection(running: false, status: "error", error: message)
+      SharedVpnState.setConnection(
+        running: false, status: "error", error: message, reloadControls: false)
       completionHandler(
         NSError(
           domain: "dev.example.vpnApp.PacketTunnel", code: Int(rc),
@@ -125,7 +155,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     engineStarted = true
     VpnLog.info("TUNNEL", "sing-box engine started; node=\(SharedVpnState.nodeName)")
-    SharedVpnState.setConnection(running: true, status: "connected", error: nil)
+    SharedVpnState.setConnection(
+      running: true, status: "connected", error: nil, reloadControls: false)
     startLogPump()
     flushEngineLogs(force: false)
     completionHandler(nil)
@@ -144,8 +175,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         _ = vpn_engine_free_memory()
         VpnLog.info("TUNNEL", "sing-box engine stopped")
       }
-      SharedVpnState.setConnection(running: false, status: "disconnected", error: nil)
-      VpnLog.info("TUNNEL", "Tunnel stopped")
+      // Do not wipe the startup error that caused iOS to tear the tunnel down:
+      // the app reads it from shared state to show the real reason to the user.
+      if SharedVpnState.status == "error" && !SharedVpnState.errorText.isEmpty {
+        VpnLog.info("TUNNEL", "Tunnel stopped; keeping startup error=\(SharedVpnState.errorText)")
+      } else {
+        SharedVpnState.setConnection(
+          running: false, status: "disconnected", error: nil, reloadControls: false)
+        VpnLog.info("TUNNEL", "Tunnel stopped")
+      }
       completionHandler()
     }
   }
@@ -218,12 +256,53 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     VpnLog.info("TUNNEL", "engine log:\n" + fresh.joined(separator: "\n"))
   }
 
+  // MARK: - TUN descriptor
+
+  private static func kvcCanResolve(_ object: NSObject, key: String) -> Bool {
+    if object.responds(to: NSSelectorFromString(key)) { return true }
+    let ivarName = "_" + key
+    var found = false
+    ivarName.withCString { name in
+      var cls: AnyClass? = object_getClass(object)
+      while let current = cls {
+        if class_getInstanceVariable(current, name) != nil {
+          found = true
+          break
+        }
+        cls = class_getSuperclass(current)
+      }
+    }
+    return found
+  }
+
+  private func packetFlowSocketFD() -> Int32 {
+    let flow = packetFlow as NSObject
+    guard Self.kvcCanResolve(flow, key: "socket"),
+      let socket = flow.value(forKey: "socket") as? NSObject,
+      Self.kvcCanResolve(socket, key: "fileDescriptor")
+    else { return -1 }
+    let value = socket.value(forKey: "fileDescriptor")
+    if let number = value as? NSNumber { return number.int32Value }
+    if let fd = value as? Int32 { return fd }
+    if let fd = value as? Int { return Int32(fd) }
+    return -1
+  }
+
   // MARK: - Config parsing
 
-  private func parseConfigMeta(_ config: String) {
+  private struct TunnelConfigMeta {
+    var addresses: [String] = []
+    var dnsServers: [String] = []
+    var mtu: Int = 1420
+    var isValidJSON: Bool = false
+  }
+
+  private func parseConfigMeta(_ config: String) -> TunnelConfigMeta {
+    var meta = TunnelConfigMeta()
     guard let data = config.data(using: .utf8),
       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return }
+    else { return meta }
+    meta.isValidJSON = true
     if let exp = root["experimental"] as? [String: Any],
       let clash = exp["clash_api"] as? [String: Any]
     {
@@ -234,51 +313,81 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         clashSecret = secret
       }
     }
-  }
-
-  private func buildNetworkSettings(
-    config: String, providerConfig: [String: Any]
-  ) -> NEPacketTunnelNetworkSettings {
-    var addresses: [String] = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"]
-    var mtu = (providerConfig["mtu"] as? Int) ?? 1420
-
-    if let data = config.data(using: .utf8),
-      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let inbounds = root["inbounds"] as? [[String: Any]],
+    if let inbounds = root["inbounds"] as? [[String: Any]],
       let tun = inbounds.first(where: { ($0["type"] as? String) == "tun" })
     {
-      if let list = tun["address"] as? [String], !list.isEmpty {
-        addresses = list
+      if let list = tun["address"] as? [String] {
+        meta.addresses = list
+      } else if let single = tun["address"] as? String, !single.isEmpty {
+        meta.addresses = [single]
       }
-      if let configuredMtu = tun["mtu"] as? Int, configuredMtu > 0 {
-        mtu = configuredMtu
+      if let mtu = tun["mtu"] as? NSNumber, mtu.intValue > 0 {
+        meta.mtu = mtu.intValue
       }
+      if let stack = tun["stack"] as? String, !stack.isEmpty {
+        VpnLog.info("TUNNEL", "config tun stack=\(stack)")
+      }
+    }
+    if let dns = root["dns"] as? [String: Any], let servers = dns["servers"] as? [[String: Any]] {
+      meta.dnsServers = servers.compactMap { $0["server"] as? String }
+    }
+    return meta
+  }
+
+  /// Converts address entries like "172.19.0.1/30" into validated NetworkExtension
+  /// settings. Out-of-range prefixes used to raise an Objective-C exception inside
+  /// NEIPv4/IPv6Settings and kill the extension; all values are clamped here.
+  private func buildNetworkSettings(
+    meta: TunnelConfigMeta, providerConfig: [String: Any]
+  ) -> NEPacketTunnelNetworkSettings {
+    var defaults = ["172.19.0.1/30"]
+    if (providerConfig["ipv6"] as? Bool) ?? false {
+      defaults.append("fdfe:dcba:9876::1/126")
+    }
+    let rawAddresses = meta.addresses.isEmpty ? defaults : meta.addresses
+    var v4Addresses: [String] = []
+    var v4Prefixes: [Int] = []
+    var v6Addresses: [String] = []
+    var v6Prefixes: [Int] = []
+
+    for raw in rawAddresses {
+      let parts = splitAddress(raw)
+      let isV6 = parts.address.contains(":")
+      let maxPrefix = isV6 ? 128 : 32
+      let prefix = max(0, min(maxPrefix, parts.prefix))
+      if isV6 {
+        guard PacketTunnelProvider.isValidIP(parts.address, v6: true) else { continue }
+        v6Addresses.append(parts.address)
+        v6Prefixes.append(prefix)
+      } else {
+        guard PacketTunnelProvider.isValidIP(parts.address, v6: false) else { continue }
+        v4Addresses.append(parts.address)
+        v4Prefixes.append(prefix)
+      }
+    }
+    if v4Addresses.isEmpty && v6Addresses.isEmpty {
+      v4Addresses = ["172.19.0.1"]
+      v4Prefixes = [30]
+    }
+    // Never hand an empty/malformed array to NetworkExtension.
+    if v4Addresses.isEmpty {
+      v4Addresses = ["172.19.0.1"]
+      v4Prefixes = [30]
     }
 
     let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "172.19.0.2")
-    settings.mtu = NSNumber(value: mtu)
+    let requestedMtu = meta.mtu > 0 ? meta.mtu : ((providerConfig["mtu"] as? Int) ?? 1420)
+    settings.mtu = NSNumber(value: max(1280, min(9000, requestedMtu)))
 
-    let ipv4 = addresses.filter { !$0.contains(":") }
-    let ipv6 = addresses.filter { $0.contains(":") }
+    let v4 = NEIPv4Settings(
+      addresses: v4Addresses,
+      subnetMasks: v4Prefixes.map { PacketTunnelProvider.ipv4Mask(prefix: $0) })
+    v4.includedRoutes = [NEIPv4Route.default()]
+    settings.ipv4Settings = v4
 
-    if let first = ipv4.first {
-      let parts = splitAddress(first)
-      let v4 = NEIPv4Settings(
-        addresses: [parts.address],
-        subnetMasks: [PacketTunnelProvider.ipv4Mask(prefix: parts.prefix)])
-      v4.includedRoutes = [NEIPv4Route.default()]
-      settings.ipv4Settings = v4
-    }
-
-    if !ipv6.isEmpty {
-      var v6Addresses: [String] = []
-      var v6Prefixes: [NSNumber] = []
-      for item in ipv6 {
-        let parts = splitAddress(item)
-        v6Addresses.append(parts.address)
-        v6Prefixes.append(NSNumber(value: parts.prefix))
-      }
-      let v6 = NEIPv6Settings(addresses: v6Addresses, networkPrefixLengths: v6Prefixes)
+    if !v6Addresses.isEmpty {
+      let v6 = NEIPv6Settings(
+        addresses: v6Addresses, networkPrefixLengths: v6Prefixes.map { NSNumber(value: $0) })
       v6.includedRoutes = [NEIPv6Route.default()]
       settings.ipv6Settings = v6
     }
@@ -287,6 +396,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // address even when IPv6 is enabled.
     settings.dnsSettings = NEDNSSettings(servers: ["172.19.0.2"])
     return settings
+  }
+
+  private static func isValidIP(_ address: String, v6: Bool) -> Bool {
+    var storage = in6_addr()
+    let ok = address.withCString { ptr in
+      v6 ? inet_pton(AF_INET6, ptr, &storage) == 1 : inet_pton(AF_INET, ptr, &storage) == 1
+    }
+    return ok
   }
 
   private func splitAddress(_ raw: String) -> (address: String, prefix: Int) {

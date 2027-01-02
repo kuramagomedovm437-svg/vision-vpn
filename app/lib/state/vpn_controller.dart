@@ -364,7 +364,7 @@ class VpnController extends ChangeNotifier {
       _health?.cancel();
       _stopStats();
     }
-    if (err != null) error = err;
+    error = (err == null || err.isEmpty) ? null : err;
     busy = false;
     notifyListeners();
     return null;

@@ -15,6 +15,11 @@ import UIKit
   private var darwinObserverToken: UUID?
   private var observedConnection: NEVPNConnection?
   private var lastLoggedStatus: NEVPNStatus?
+  private var startFailureTimer: DispatchWorkItem?
+  private var refreshWorkItem: DispatchWorkItem?
+  private var isStartingTunnel = false
+  private var sawStartTransition = false
+  private var lastStateSig: String?
 
   override func application(
     _ application: UIApplication,
@@ -49,21 +54,26 @@ import UIKit
   private func setupSharedIntegration() {
     darwinObserverToken = DarwinCenter.shared.observe(VpnSharedConfig.stateChangedNotification) {
       [weak self] in
-      self?.refreshFromSystem()
+      // Coalesce bursts: a single start/stop can emit profile + status + logs.
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        self.refreshWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.refreshFromSystem() }
+        self.refreshWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
+      }
     }
   }
 
-  /// Called after the Control Center widget (or another process) changed the
-  /// tunnel state. Reloads the manager and forwards the fresh state to Dart.
+  /// Called after the Control Center widget or the PacketTunnel extension wrote
+  /// shared state. It only observes the connection and asks WidgetKit to redraw;
+  /// it must never synthesize a status, because that used to overwrite the real
+  /// extension error with a stale "disconnected".
   private func refreshFromSystem() {
-    NETunnelProviderManager.loadAllFromPreferences { [weak self] managers, _ in
-      DispatchQueue.main.async {
-        guard let self = self, let manager = SharedTunnelController.matchingManager(managers) else {
-          return
-        }
-        self.tunnelManager = manager
-        self.observe(manager)
-      }
+    loadExistingManager { manager in
+      guard let manager = manager else { return }
+      self.observe(manager, emit: !self.isStartingTunnel)
+      SharedVpnState.reloadSystemControls()
     }
   }
 
@@ -146,7 +156,7 @@ import UIKit
       VpnLog.shared.clear()
       VpnLog.info("APP", "Log cleared by user")
       result(nil)
-    case "exportLog":
+    case "exportLogFile":
       exportLog(result: result)
     case "log":
       let args = call.arguments as? [String: Any]
@@ -180,66 +190,149 @@ import UIKit
         let manager = SharedTunnelController.matchingManager(managers)
         if let manager = manager {
           self?.tunnelManager = manager
-          self?.observe(manager)
+          self?.observe(manager, emit: false)
         }
         completion?(manager)
       }
     }
   }
 
-  private func observe(_ manager: NETunnelProviderManager) {
+  private func observe(_ manager: NETunnelProviderManager, emit: Bool = false) {
     if observedConnection === manager.connection {
-      emitState(manager)
+      if emit { emitState(manager) }
       return
     }
+    // Switching to a re-saved manager must drop the old KVO observer, otherwise
+    // callbacks keep arriving for a dead NEVPNConnection.
     if let old = statusObserver {
       NotificationCenter.default.removeObserver(old)
+      statusObserver = nil
     }
     observedConnection = manager.connection
     lastLoggedStatus = nil
+    lastStateSig = nil
     statusObserver = NotificationCenter.default.addObserver(
       forName: .NEVPNStatusDidChange, object: manager.connection, queue: .main
     ) { [weak self, weak manager] _ in
       guard let self = self, let manager = manager else { return }
       self.emitState(manager)
     }
-    emitState(manager)
+    if emit { emitState(manager) }
+  }
+
+  private func cancelStartTimer() {
+    startFailureTimer?.cancel()
+    startFailureTimer = nil
+  }
+
+  private func resetStartAttempt() {
+    cancelStartTimer()
+    isStartingTunnel = false
+    sawStartTransition = false
+    startAttemptAt = nil
+  }
+
+  /// Called right before startVPNTunnel() on the main queue. It deliberately
+  /// does NOT call emitState(): the connection is still .disconnected at this
+  /// moment, and the old code treated that stale snapshot as a startup failure
+  /// 18 ms after the tap (the "Tunnel disconnected soon after start" bug).
+  private func beginStartAttempt(_ manager: NETunnelProviderManager) {
+    cancelStartTimer()
+    isStartingTunnel = true
+    sawStartTransition = false
+    startAttemptAt = Date()
+    lastStateSig = nil
+    observe(manager, emit: false)
+    SharedVpnState.setConnection(running: true, status: "connecting", error: nil)
+    sendStateToDart(running: true, status: "connecting", error: "")
+    let timer = DispatchWorkItem { [weak self, weak manager] in
+      guard let self = self, let manager = manager else { return }
+      guard self.isStartingTunnel else { return }
+      let status = manager.connection.status
+      if status == .disconnected && !self.sawStartTransition {
+        let detail = SharedVpnState.errorText
+        self.failStart(
+          detail.isEmpty ? "VPN не запустился за 6 секунд. Проверьте логи PacketTunnel." : detail)
+      }
+    }
+    startFailureTimer = timer
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: timer)
+  }
+
+  private func failStart(_ message: String) {
+    resetStartAttempt()
+    VpnLog.error("APP", "Tunnel failed to start: \(message)")
+    SharedVpnState.setConnection(running: false, status: "error", error: message)
+    sendStateToDart(running: false, status: "error", error: message)
+  }
+
+  private func sendStateToDart(running: Bool, status: String, error: String) {
+    var args: [String: Any] = ["running": running, "status": status]
+    if !error.isEmpty { args["error"] = error }
+    engineChannel?.invokeMethod("state", arguments: args)
   }
 
   private func emitState(_ manager: NETunnelProviderManager) {
     let status = manager.connection.status
-    let running = isActive(status)
-    let statusText = SharedTunnelController.statusString(status)
-    var args: [String: Any] = ["running": running, "status": statusText]
+    let rawStatusText = SharedTunnelController.statusString(status)
     var errorText = ""
-    if status == .connected {
-      startAttemptAt = nil
-    } else if status == .disconnected {
-      if let started = startAttemptAt, Date().timeIntervalSince(started) < 10 {
-        errorText = "Не удалось запустить VPN. Откройте экран «Подключение» → «Логи движка»."
-        args["error"] = errorText
+
+    switch status {
+    case .connected:
+      sawStartTransition = true
+      resetStartAttempt()
+    case .connecting, .reasserting:
+      sawStartTransition = true
+    case .disconnecting:
+      break
+    case .disconnected:
+      if isStartingTunnel {
+        // The extension may report a concrete startup error before iOS flips
+        // the connection status; surface it immediately instead of waiting for
+        // the fallback timer. Otherwise ignore the stale .disconnected KVO
+        // event that arrives right after startVPNTunnel(), before .connecting.
+        let shared = SharedVpnState.status == "error" ? SharedVpnState.errorText : ""
+        let elapsed = Date().timeIntervalSince(startAttemptAt ?? Date())
+        if shared.isEmpty && !sawStartTransition && elapsed < 6 {
+          VpnLog.debug("APP", "Ignoring stale disconnected snapshot during start (\(String(format: "%.3f", elapsed))s)")
+          return
+        }
+        errorText = shared.isEmpty
+          ? "VPN не запустился. Откройте экран «Подключение» → «Логи движка»."
+          : shared
+        resetStartAttempt()
+        VpnLog.error("APP", "Tunnel disconnected during start: \(errorText)")
+      } else if SharedVpnState.status == "error", !SharedVpnState.errorText.isEmpty {
+        // Preserve the startup error written by PacketTunnel instead of
+        // replacing it with a blank disconnected state.
+        errorText = SharedVpnState.errorText
       }
-      startAttemptAt = nil
+    @unknown default:
+      break
     }
+
+    let running = isActive(status) && errorText.isEmpty
+    let stateStatus = errorText.isEmpty ? rawStatusText : "error"
     if lastLoggedStatus != status {
-      VpnLog.info("APP", "VPN status -> \(statusText)")
+      VpnLog.info("APP", "VPN status -> \(rawStatusText)")
       lastLoggedStatus = status
     }
-    if !errorText.isEmpty {
-      VpnLog.error("APP", "Tunnel disconnected soon after start: \(errorText)")
+    // Deduplicate: KVO + Darwin notifications + Dart syncState previously caused
+    // a burst of identical state writes and WidgetKit reloads.
+    let sig = "\(running)|\(stateStatus)|\(errorText)"
+    if sig != lastStateSig {
+      lastStateSig = sig
+      SharedVpnState.setConnection(
+        running: running, status: stateStatus, error: errorText.isEmpty ? nil : errorText)
+      sendStateToDart(running: running, status: stateStatus, error: errorText)
     }
-    SharedVpnState.setConnection(
-      running: running, status: statusText, error: errorText.isEmpty ? nil : errorText)
-    engineChannel?.invokeMethod("state", arguments: args)
   }
 
   /// State pushed by Dart: active profile, busy flag, selected AUTO mode.
+  /// Connection state (running/status/error) is intentionally ignored here: it
+  /// is owned by the native lifecycle. Dart used to echo running=true while the
+  /// extension was failing, overwriting the error in the shared App Group state.
   private func syncState(_ args: [String: Any]) {
-    let running = args["running"] as? Bool ?? false
-    let status = args["status"] as? String ?? (running ? "connected" : "disconnected")
-    let error = (args["error"] as? String) ?? ""
-    let connChanged = SharedVpnState.setConnection(
-      running: running, status: status, error: error.isEmpty ? nil : error)
     let profileChanged = SharedVpnState.setProfile(
       profileId: args["profileId"] as? String ?? "",
       profileTitle: args["profileTitle"] as? String ?? "Vision VPN",
@@ -255,9 +348,6 @@ import UIKit
         "APP",
         "Active profile -> \(SharedVpnState.profileTitle) "
           + "[\(SharedVpnState.protocolTag)] node=\(SharedVpnState.nodeName)")
-    }
-    if connChanged {
-      VpnLog.info("APP", "Shared state -> \(SharedVpnState.snapshotForLog())")
     }
   }
 
@@ -360,27 +450,30 @@ import UIKit
             return
           }
           DispatchQueue.main.async {
-            self?.tunnelManager = manager
-            self?.startAttemptAt = Date()
-            self?.observe(manager)
+            guard let self = self else {
+              result(
+                FlutterError(
+                  code: "vpn_start", message: "Приложение закрыто", details: nil))
+              return
+            }
+            self.tunnelManager = manager
             SharedVpnState.setProfile(
               profileId: autoModeId.isEmpty ? name : autoModeId,
               profileTitle: autoModeTitle.isEmpty ? name : "\(autoModeTitle) | AUTO",
               nodeName: name, protocolTag: protocolTag,
               autoModeId: autoModeId, autoModeTitle: autoModeTitle)
-            SharedVpnState.setConnection(running: true, status: "connecting", error: nil)
+            self.beginStartAttempt(manager)
             do {
               try manager.connection.startVPNTunnel()
               VpnLog.info("APP", "startVPNTunnel() called")
               result(nil)
             } catch {
-              self?.startAttemptAt = nil
+              self.resetStartAttempt()
+              let message = "Не удалось запустить VPN: \(error.localizedDescription)"
               VpnLog.error("APP", "startVPNTunnel failed: \(error.localizedDescription)")
-              SharedVpnState.setConnection(
-                running: false, status: "disconnected", error: error.localizedDescription)
-              result(
-                FlutterError(
-                  code: "vpn_start", message: error.localizedDescription, details: nil))
+              SharedVpnState.setConnection(running: false, status: "error", error: message)
+              self.sendStateToDart(running: false, status: "error", error: message)
+              result(FlutterError(code: "vpn_start", message: message, details: nil))
             }
           }
         }
@@ -398,8 +491,10 @@ import UIKit
       }
       manager.connection.stopVPNTunnel()
       DispatchQueue.main.async {
-        self?.startAttemptAt = nil
-        self?.emitState(manager)
+        self?.resetStartAttempt()
+        if let self = self {
+          self.emitState(manager)
+        }
         result(nil)
       }
     }

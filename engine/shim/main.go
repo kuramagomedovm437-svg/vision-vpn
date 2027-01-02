@@ -124,11 +124,23 @@ var (
 	instance *singbox.Box
 	// platformFD is the Android VpnService tun fd (detachFd), or 0.
 	platformFD int64
+	// Whether the extension's NEVPNProtocol has includeAllNetworks enabled.
+	platformIncludeAllNetworks int64
 )
 
 //export vpn_engine_set_fd
 func vpn_engine_set_fd(fd C.int) C.int {
 	atomic.StoreInt64(&platformFD, int64(fd))
+	return 0
+}
+
+//export vpn_engine_set_include_all_networks
+func vpn_engine_set_include_all_networks(enabled C.int) C.int {
+	if enabled != 0 {
+		atomic.StoreInt64(&platformIncludeAllNetworks, 1)
+	} else {
+		atomic.StoreInt64(&platformIncludeAllNetworks, 0)
+	}
 	return 0
 }
 
@@ -177,6 +189,38 @@ func prepareConfig(raw string) string {
 		ob["server"] = picked
 		changed = true
 		platformLogWriter{}.WriteMessage(log.LevelInfo, fmt.Sprintf("resolved server %s -> %s", server, picked))
+	}
+	// On iOS the engine lives inside a PacketTunnel extension. sing-tun's own
+	// interface monitor/auto-detect uses routing sockets that are unavailable
+	// to Network Extensions and can abort startup; the extension's outbound
+	// sockets already bypass its tunnel, so system routing is enough.
+	if runtime.GOOS == "ios" {
+		if routeCfg, ok := cfg["route"].(map[string]any); ok {
+			if auto, _ := routeCfg["auto_detect_interface"].(bool); auto {
+				routeCfg["auto_detect_interface"] = false
+				changed = true
+				platformLogWriter{}.WriteMessage(log.LevelInfo, "ios: auto_detect_interface disabled for packet tunnel")
+			}
+		}
+		// sing-tun rejects the "mixed"/"system" stack when includeAllNetworks
+		// is enabled. Match the NEVPNProtocol flag and switch the TUN inbound
+		// to gvisor so box.Start() does not abort with ErrIncludeAllNetworks.
+		if atomic.LoadInt64(&platformIncludeAllNetworks) != 0 {
+			if inbounds, ok := cfg["inbounds"].([]any); ok {
+				for _, item := range inbounds {
+					inbound, ok := item.(map[string]any)
+					if !ok || inbound["type"] != "tun" {
+						continue
+					}
+					stack, _ := inbound["stack"].(string)
+					if stack != "gvisor" {
+						inbound["stack"] = "gvisor"
+						changed = true
+						platformLogWriter{}.WriteMessage(log.LevelInfo, fmt.Sprintf("ios: includeAllNetworks enabled; tun stack %q -> gvisor", stack))
+					}
+				}
+			}
+		}
 	}
 	if !changed {
 		return raw

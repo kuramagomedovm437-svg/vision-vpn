@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import NetworkExtension
 import WidgetKit
@@ -62,7 +63,9 @@ enum SharedVpnState {
 
   /// Returns true when the visible connection state actually changed.
   @discardableResult
-  static func setConnection(running: Bool, status: String, error: String? = nil) -> Bool {
+  static func setConnection(
+    running: Bool, status: String, error: String? = nil, reloadControls: Bool = true
+  ) -> Bool {
     let d = defaults
     let oldRunning = d.bool(forKey: VpnKeys.running)
     let oldStatus = d.string(forKey: VpnKeys.status) ?? ""
@@ -73,7 +76,7 @@ enum SharedVpnState {
     d.set(status, forKey: VpnKeys.status)
     d.set(newError, forKey: VpnKeys.error)
     d.set(Date().timeIntervalSince1970, forKey: VpnKeys.updatedAt)
-    if changed { postStateChanged() }
+    if changed { postStateChanged(reloadControls: reloadControls) }
     return changed
   }
 
@@ -85,7 +88,8 @@ enum SharedVpnState {
     nodeName: String,
     protocolTag: String,
     autoModeId: String,
-    autoModeTitle: String
+    autoModeTitle: String,
+    reloadControls: Bool = true
   ) -> Bool {
     let d = defaults
     let oldSignature = [
@@ -107,16 +111,21 @@ enum SharedVpnState {
     d.set(autoModeTitle, forKey: VpnKeys.autoModeTitle)
     d.set(Date().timeIntervalSince1970, forKey: VpnKeys.updatedAt)
     let changed = oldSignature != newSignature
-    if changed { postStateChanged() }
+    if changed { postStateChanged(reloadControls: reloadControls) }
     return changed
   }
 
-  static func postStateChanged() {
+  /// Posts a Darwin notification so the app refreshes its state. WidgetKit and
+  /// ControlCenter reload APIs are only safe from the main app / widget, not
+  /// from the PacketTunnel process, so extensions pass reloadControls: false.
+  static func postStateChanged(reloadControls: Bool = true) {
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(),
       CFNotificationName(VpnSharedConfig.stateChangedNotification as CFString),
       nil, nil, true)
-    reloadSystemControls()
+    if reloadControls {
+      reloadSystemControls()
+    }
   }
 
   /// Asks WidgetKit / Control Center to re-read the shared state.
@@ -264,6 +273,24 @@ final class VpnLog {
     }
   }
 
+  /// Serializes log rotation/append across the app, PacketTunnel and widget
+  /// processes. Each process has its own DispatchQueue, so an in-process queue
+  /// alone still lets two processes truncate or rotate the same file.
+  private func withFileLock(_ dir: URL, _ body: () -> Void) {
+    let lockURL = dir.appendingPathComponent("vision-vpn.lock")
+    let fd = lockURL.path.withCString { open($0, O_CREAT | O_RDWR, 0o600) }
+    guard fd >= 0 else {
+      body()
+      return
+    }
+    _ = flock(fd, LOCK_EX)
+    defer {
+      _ = flock(fd, LOCK_UN)
+      _ = close(fd)
+    }
+    body()
+  }
+
   func write(process: String, level: VpnLogLevel, _ message: String) {
     let text = message.trimmingCharacters(in: .newlines)
     guard !text.isEmpty else { return }
@@ -272,40 +299,47 @@ final class VpnLog {
       let file = dir.appendingPathComponent("vision-vpn.log")
       let old = dir.appendingPathComponent("vision-vpn.old.log")
       let fm = FileManager.default
-      let attrs = try? fm.attributesOfItem(atPath: file.path)
-      let fileSize = (attrs?[.size] as? NSNumber)?.intValue ?? 0
-      if fileSize > maxBytes {
-        try? fm.removeItem(at: old)
-        try? fm.moveItem(at: file, to: old)
+      withFileLock(dir) {
+        let attrs = try? fm.attributesOfItem(atPath: file.path)
+        let fileSize = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+        if fileSize > maxBytes {
+          try? fm.removeItem(at: old)
+          try? fm.moveItem(at: file, to: old)
+        }
+        let stamp = formatter.string(from: Date())
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let rendered = lines.map { "[\(stamp)] [\(process)] [\(level.rawValue)] \($0)\n" }.joined()
+        guard let data = rendered.data(using: .utf8) else { return }
+        if !fm.fileExists(atPath: file.path) {
+          fm.createFile(atPath: file.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: file) else { return }
+        do {
+          try handle.seekToEnd()
+          try handle.write(contentsOf: data)
+        } catch {
+          // Nothing useful can be logged if the log file itself is unwritable.
+        }
+        try? handle.close()
       }
-      let stamp = formatter.string(from: Date())
-      let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-      let rendered = lines.map { "[\(stamp)] [\(process)] [\(level.rawValue)] \($0)\n" }.joined()
-      guard let data = rendered.data(using: .utf8) else { return }
-      if !fm.fileExists(atPath: file.path) {
-        fm.createFile(atPath: file.path, contents: nil)
-      }
-      guard let handle = try? FileHandle(forWritingTo: file) else { return }
-      do {
-        try handle.seekToEnd()
-        try handle.write(contentsOf: data)
-      } catch {
-        // Nothing useful can be logged if the log file itself is unwritable.
-      }
-      try? handle.close()
     }
   }
 
   /// Returns the last `lines` lines (0 = whole file, capped at ~2 MiB).
   func tail(lines: Int) -> String {
     queue.sync {
-      let fm = FileManager.default
+      guard let dir = directoryURL else { return "" }
       var data = Data()
-      if let old = oldFileURL, let oldData = try? Data(contentsOf: old) {
-        data.append(oldData)
-      }
-      if let file = fileURL, let current = try? Data(contentsOf: file) {
-        data.append(current)
+      withFileLock(dir) {
+        let fm = FileManager.default
+        let file = dir.appendingPathComponent("vision-vpn.log")
+        let old = dir.appendingPathComponent("vision-vpn.old.log")
+        if let oldData = try? Data(contentsOf: old) {
+          data.append(oldData)
+        }
+        if let current = try? Data(contentsOf: file) {
+          data.append(current)
+        }
       }
       if data.isEmpty { return "" }
       if data.count > 2 * 1024 * 1024 {
@@ -320,9 +354,12 @@ final class VpnLog {
 
   func clear() {
     queue.sync {
+      guard let dir = directoryURL else { return }
       let fm = FileManager.default
-      if let file = fileURL { try? fm.removeItem(at: file) }
-      if let old = oldFileURL { try? fm.removeItem(at: old) }
+      withFileLock(dir) {
+        if let file = fileURL { try? fm.removeItem(at: file) }
+        if let old = oldFileURL { try? fm.removeItem(at: old) }
+      }
     }
   }
 
