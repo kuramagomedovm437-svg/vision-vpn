@@ -34,6 +34,7 @@ const maxLogLines = 500
 var (
 	logMu    sync.Mutex
 	logLines []string
+	logSeq   int64
 )
 
 // platformLogWriter keeps the tail of the engine log for the in-app
@@ -48,12 +49,14 @@ func (platformLogWriter) WriteMessage(level log.Level, message string) {
 	if len(logLines) > maxLogLines {
 		logLines = logLines[len(logLines)-maxLogLines:]
 	}
+	logSeq++
 	logMu.Unlock()
 }
 
 func resetLogs() {
 	logMu.Lock()
 	logLines = nil
+	logSeq = 0
 	logMu.Unlock()
 }
 
@@ -117,6 +120,18 @@ func vpn_engine_logs(out *C.char, size C.int) C.int {
 	n := copy(dst[:len(dst)-1], b)
 	dst[n] = 0
 	return C.int(n)
+}
+
+// vpn_engine_log_count returns the total number of log lines emitted since the
+// last engine start, so incremental log pumps still see new lines after the
+// 500-line ring buffer starts dropping old ones.
+//
+//export vpn_engine_log_count
+func vpn_engine_log_count() C.longlong {
+	logMu.Lock()
+	n := logSeq
+	logMu.Unlock()
+	return C.longlong(n)
 }
 
 var (

@@ -431,7 +431,7 @@ enum SharedTunnelController {
       }
     } catch {
       VpnLog.error("WIDGET", "startVPNTunnel failed: \(error.localizedDescription)")
-      SharedVpnState.setConnection(running: false, status: "disconnected", error: error.localizedDescription)
+      SharedVpnState.setConnection(running: false, status: "error", error: error.localizedDescription)
       throw ControlError.startFailed(error.localizedDescription)
     }
     let changed = SharedVpnState.setConnection(running: true, status: "connecting", error: nil)

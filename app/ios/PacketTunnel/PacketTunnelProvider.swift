@@ -24,7 +24,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   private var lastDownBps: Int64 = 0
   private var engineStarted = false
   private var logPump: DispatchSourceTimer?
-  private var flushedEngineLines = 0
+  private var flushedEngineLogSeq: Int64 = 0
 
   override func startTunnel(
     options: [String: NSObject]? = nil,
@@ -132,6 +132,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     VpnLog.info("TUNNEL", "starting sing-box engine node=\(SharedVpnState.nodeName)")
+    // vpn_engine_start resets its log buffer; restart delta tracking with it.
+    flushedEngineLogSeq = 0
     let rc = config.withCString { ptr in
       vpn_engine_start(UnsafeMutablePointer(mutating: ptr))
     }
@@ -244,13 +246,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     let text = engineLogText(lines: 0)
     guard !text.isEmpty else { return }
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    if lines.count < flushedEngineLines { flushedEngineLines = 0 }
+    let total = vpn_engine_log_count()
+    if total < flushedEngineLogSeq { flushedEngineLogSeq = 0 }
     var fresh: [String] = []
-    if lines.count > flushedEngineLines {
-      fresh = Array(lines[flushedEngineLines...])
-      flushedEngineLines = lines.count
+    if total > flushedEngineLogSeq {
+      let newCount = min(Int(total - flushedEngineLogSeq), lines.count)
+      fresh = Array(lines.suffix(newCount))
+      flushedEngineLogSeq = total
     } else if force {
       fresh = Array(lines.suffix(40))
+      flushedEngineLogSeq = total
     }
     guard !fresh.isEmpty else { return }
     VpnLog.info("TUNNEL", "engine log:\n" + fresh.joined(separator: "\n"))

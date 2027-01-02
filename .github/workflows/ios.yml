@@ -80,8 +80,25 @@ jobs:
           ls -lh ios/Libraries
 
       - name: Build Flutter iOS (unsigned)
+        id: flutter_build
         working-directory: app
-        run: flutter build ios --release --no-codesign
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/flutter-ios-build.log
+
+      - name: Report iOS build errors
+        if: failure() && steps.flutter_build.outcome == 'failure'
+        run: |
+          {
+            echo '### iOS build errors'
+            echo '```'
+            grep -n -E 'error:|\*\* BUILD FAILED \*\*|The following build commands failed|Command PhaseScriptExecution failed|fatal error:' /tmp/flutter-ios-build.log | tail -n 80 || tail -n 120 /tmp/flutter-ios-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'error:|\*\* BUILD FAILED \*\*|fatal error:' /tmp/flutter-ios-build.log | tail -n 8 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+          exit 1
 
       - name: Package IPA and App.dylib
         run: |
